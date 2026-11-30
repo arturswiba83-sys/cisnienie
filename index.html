@@ -24,6 +24,8 @@ input,select{font:inherit;padding:10px;border:1px solid var(--bd);border-radius:
 button{font:inherit;padding:10px 14px;border:0;border-radius:8px;background:var(--ac);color:#fff;cursor:pointer}
 button.sec{background:transparent;color:var(--tx);border:1px solid var(--bd)}
 button.del{background:transparent;color:var(--bad);padding:4px 8px}
+button.month{display:flex;flex-direction:column;gap:2px;width:100%;text-align:left;background:var(--bg);color:var(--tx);border:1px solid var(--bd)}
+button.month span{color:var(--mut);font-size:.85rem}
 .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px}
 .stat b{display:block;font-size:1.5rem}.stat span{font-size:.8rem;color:var(--mut)}
 table{width:100%;border-collapse:collapse;font-size:.95rem}
@@ -175,11 +177,28 @@ function startEdit(id){
 }
 $('ecancel').addEventListener('click',endEdit);
 
+// zakończone miesiące są zwinięte; openMonths = te, które użytkownik rozwinął (do przeładowania strony)
+const openMonths=new Set();
+let shownMonth='';
+const rowHtml=r=>{const[c,col]=cls(r.sys,r.dia);
+ return `<tr><td>${fmt(r.dt)}</td><td><b>${r.sys}/${r.dia}</b></td><td>${r.pul??'–'}</td><td><span class="tag" style="background:${col}">${c}</span></td><td>${esc(r.arm)}</td><td>${esc(r.note)}</td><td style="white-space:nowrap"><button class="del" style="color:var(--mut)" data-edit="${r.id}" title="Edytuj">✎</button><button class="del" data-id="${r.id}" title="Usuń">✕</button></td></tr>`};
+function tableHtml(){
+ if(!data.length)return '<tr><td colspan="7" class="empty">Brak pomiarów. Dodaj pierwszy powyżej.</td></tr>';
+ const groups=new Map();
+ [...data].reverse().forEach(r=>{const k=r.dt.slice(0,7);if(!groups.has(k))groups.set(k,[]);groups.get(k).push(r)});
+ return [...groups].map(([k,rows])=>{
+  if(k>=shownMonth)return rows.map(rowHtml).join('');
+  const open=openMonths.has(k),sy=rows.map(r=>r.sys),di=rows.map(r=>r.dia);
+  const name=new Date(+k.slice(0,4),+k.slice(5,7)-1,1).toLocaleDateString('pl-PL',{month:'long',year:'numeric'});
+  return `<tr><td colspan="7"><button type="button" class="month" data-month="${esc(k)}" aria-expanded="${open}"><b>${open?'▾':'▸'} ${name}</b><span>pomiarów: ${rows.length} · SYS ${Math.min(...sy)}–${Math.max(...sy)} · DIA ${Math.min(...di)}–${Math.max(...di)}</span></button></td></tr>`+(open?rows.map(rowHtml).join(''):'');
+ }).join('');
+}
+// przełom miesiąca przy otwartej aplikacji
+const checkMonth=()=>{if(nowLocal().slice(0,7)!==shownMonth)render()};
+
 function render(){
- const desc=[...data].reverse();
- $('tb').innerHTML=desc.length?desc.map(r=>{const[c,col]=cls(r.sys,r.dia);
-  return `<tr><td>${fmt(r.dt)}</td><td><b>${r.sys}/${r.dia}</b></td><td>${r.pul??'–'}</td><td><span class="tag" style="background:${col}">${c}</span></td><td>${esc(r.arm)}</td><td>${esc(r.note)}</td><td style="white-space:nowrap"><button class="del" style="color:var(--mut)" data-edit="${r.id}" title="Edytuj">✎</button><button class="del" data-id="${r.id}" title="Usuń">✕</button></td></tr>`}).join('')
-  :'<tr><td colspan="7" class="empty">Brak pomiarów. Dodaj pierwszy powyżej.</td></tr>';
+ shownMonth=nowLocal().slice(0,7);
+ $('tb').innerHTML=tableHtml();
  const lim=Date.now()-30*864e5;
  const m=data.filter(r=>new Date(r.dt).getTime()>=lim);
  const last=data[data.length-1];
@@ -191,6 +210,8 @@ function render(){
 }
 
 $('tb').addEventListener('click',e=>{
+ const mb=e.target.closest('[data-month]');
+ if(mb){const k=mb.dataset.month;if(!openMonths.delete(k))openMonths.add(k);render();return}
  const eid=e.target.dataset.edit;
  if(eid){startEdit(eid);return}
  const id=e.target.dataset.id;
@@ -400,7 +421,8 @@ function autoSync(){
  if(!on)return;clearTimeout(timer);timer=setTimeout(()=>sync(false),1500);
 }
 $('sync').onclick=()=>sync(true);
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)autoSync()});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){checkMonth();autoSync()}});
+setInterval(checkMonth,30000);
 addEventListener('load',()=>setTimeout(autoSync,1500));
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change',draw);
 render();
